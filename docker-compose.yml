@@ -1,0 +1,36 @@
+services:
+
+  # ─── Motor de Inferência ───────────────────────────────────────────
+  ollama:
+    image: ollama/ollama:latest
+    container_name: ollama
+    restart: unless-stopped
+    ports:
+      - "11434:11434"
+    volumes:
+      - ollama_data:/root/.ollama
+    environment:
+      # CPU only — sem GPU dedicada
+      - OLLAMA_NUM_THREAD=4          # Ajuste conforme o número de núcleos disponíveis
+      - OLLAMA_NUM_PARALLEL=2        # 1 requisição por vez (economiza RAM)
+      - OLLAMA_MAX_LOADED_MODELS=1   # Só 1 modelo carregado na RAM por vez
+      - OLLAMA_KEEP_ALIVE=5m         # Descarrega modelo após 5min inativo
+
+  # ─── Interface Web ────────────────────────────────────────────────
+  open-webui:
+    image: ghcr.io/open-webui/open-webui:main
+    container_name: open-webui
+    restart: unless-stopped
+    ports:
+      - "3000:8080"
+    volumes:
+      - webui_data:/app/backend/data
+    environment:
+      - OLLAMA_BASE_URL=http://ollama:11434
+      - WEBUI_AUTH=true              # Ativa login (recomendado)
+    depends_on:
+      - ollama
+
+volumes:
+  ollama_data:    # Armazena os modelos baixados
+  webui_data:     # Armazena histórico, configs, usuários
