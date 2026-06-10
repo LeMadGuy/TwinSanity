@@ -101,12 +101,75 @@ handle_command() {
       echo -e "${GREEN}✓ Setup completed. Please log out and log back in for group changes to take effect.${NC}"
       ;;
     6)
+      # Install LLM action
+
+      # qwen 2.5: 7b
+      echo -e "${YELLOW}→ Installing LLM...${NC}"
+      if docker exec ollama ollama pull qwen2.5:7b; then
+        echo -e "${GREEN}✓ LLM installed successfully${NC}"
+      else  
+        echo -e "${RED}✗ Failed to install LLM${NC}"
+        return 1
+      fi
+
+      # qwen 2.5 coder: 7b
+      echo -e "${YELLOW}→ Installing LLM...${NC}"
+      if docker exec ollama ollama pull qwen2.5-coder:7b; then
+        echo -e "${GREEN}✓ LLM installed successfully${NC}"
+      else  
+        echo -e "${RED}✗ Failed to install LLM${NC}"
+        return 1
+      fi
+      
+      # qwen 2.5 coder: 3b (lower VRAM option)
+      echo -e "${YELLOW}→ Installing LLM...${NC}"
+      if docker exec ollama ollama pull qwen2.5-coder:3b; then
+        echo -e "${GREEN}✓ LLM installed successfully${NC}"
+      else  
+        echo -e "${RED}✗ Failed to install LLM${NC}"
+        return 1
+      fi
+
+      # phi4-mini: 3b (lower VRAM option)
+      echo -e "${YELLOW}→ Installing LLM...${NC}"
+      if docker exec ollama ollama pull phi4-mini; then  
+        echo -e "${GREEN}✓ LLM installed successfully${NC}"
+      else  
+        echo -e "${RED}✗ Failed to install LLM${NC}"
+        return 1
+      fi    
+      ;;
+    7)
+      # Install Web Search action
+      echo -e "${YELLOW}→ Installing Web Search...${NC}"
+      if docker compose up -d searxng; then
+        echo -e "${GREEN}✓ Web Search installed successfully${NC}"
+      else
+        echo -e "${RED}✗ Failed to install Web Search${NC}"
+        return 1
+      fi
+
+      if docker exec searxng sed -i 's/- html/- html\n  - json/' /etc/searxng/settings.yml; then
+        echo -e "${GREEN}✓ Web Search configured successfully${NC}"
+      else
+        echo -e "${RED}✗ Failed to configure Web Search${NC}"
+        return 1
+      fi
+
+      if docker compose restart searxng; then
+        echo -e "${GREEN}✓ Web Search restarted successfully${NC}"
+      else
+        echo -e "${RED}✗ Failed to restart Web Search${NC}"
+        return 1
+      fi
+      ;;
+    8)
       # Exit action
       echo -e "${YELLOW}→ Exiting...${NC}"
       exit 0
       ;;
     *)
-      echo -e "${RED}✗ Invalid command option (1-6)${NC}"
+      echo -e "${RED}✗ Invalid command option (1-7)${NC}"
       return 1
       ;;
   esac
@@ -123,7 +186,9 @@ show_menu() {
   echo "3) Restart (restart containers)"
   echo "4) Run (open in browser)"
   echo "5) Setup (install Docker - Arch Linux only)"
-  echo "6) Exit"
+  echo "6) Install LLM"
+  echo "7) Install Web Search"
+  echo "8) Exit"
   echo ""
 }
 
@@ -140,7 +205,7 @@ main() {
   # Menu loop
   while true; do
     show_menu
-    echo -n "Enter your choice (1-6): "
+    echo -n "Enter your choice (1-7): "
     read -r choice
     
     if handle_command "$choice"; then

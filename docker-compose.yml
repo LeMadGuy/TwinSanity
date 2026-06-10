@@ -30,7 +30,16 @@ services:
       - WEBUI_AUTH=true              # Ativa login (recomendado)
     depends_on:
       - ollama
-
+  # ─── Web Search ────────────────────────────────────────────────
+  searxng:
+    image: searxng/searxng:latest
+    container_name: searxng
+    restart: unless-stopped
+    ports:
+      - "8888:8080"
+    volumes:
+      - searxng_data:/etc/searxng
 volumes:
   ollama_data:    # Armazena os modelos baixados
   webui_data:     # Armazena histórico, configs, usuários
+  searxng_data:   # Armazena configurações do SearxNG
