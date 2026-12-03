@@ -19,7 +19,7 @@ O projeto é composto por dois arquivos principais:
 ┌─────────────────────────────────────────────────────────────┐
 │                        Host Linux                           │
 │                                                             │
-│  Navegador ──▶ http://localhost:3000 ──▶ ┌──────────────┐   │
+│  Navegador ──▶ http://localhost:3000 ──▶ ┌──────────────┐ │
 │                                          │  open-webui  │   │
 │                                          └──────┬───────┘   │
 │                                    rede interna │           │
