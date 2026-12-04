@@ -2,44 +2,62 @@ services:
 
   # ─── Motor de Inferência ───────────────────────────────────────────
   ollama:
-    image: ollama/ollama:latest
+    image: ollama/ollama:${OLLAMA_IMAGE_TAG:-0.6.5}
     container_name: ollama
     restart: unless-stopped
     ports:
-      - "11434:11434"
+      - "127.0.0.1:${OLLAMA_PORT:-11434}:11434"
     volumes:
       - ollama_data:/root/.ollama
+    mem_limit: ${OLLAMA_MEM_LIMIT:-6g}
     environment:
       # CPU only — sem GPU dedicada
-      - OLLAMA_NUM_THREAD=4          # Ajuste conforme o número de núcleos disponíveis
-      - OLLAMA_NUM_PARALLEL=2        # 1 requisição por vez (economiza RAM)
-      - OLLAMA_MAX_LOADED_MODELS=1   # Só 1 modelo carregado na RAM por vez
-      - OLLAMA_KEEP_ALIVE=5m         # Descarrega modelo após 5min inativo
+      - OLLAMA_NUM_THREAD=${OLLAMA_NUM_THREAD:-4}
+      - OLLAMA_NUM_PARALLEL=${OLLAMA_NUM_PARALLEL:-2}
+      - OLLAMA_MAX_LOADED_MODELS=${OLLAMA_MAX_LOADED_MODELS:-1}
+      - OLLAMA_KEEP_ALIVE=${OLLAMA_KEEP_ALIVE:-5m}
+      - OLLAMA_FLASH_ATTENTION=${OLLAMA_FLASH_ATTENTION:-1}
+      - OLLAMA_KV_CACHE_TYPE=${OLLAMA_KV_CACHE_TYPE:-q8_0}
+    healthcheck:
+      test: ["CMD", "ollama", "list"]
+      interval: 15s
+      timeout: 10s
+      retries: 5
+      start_period: 15s
 
   # ─── Interface Web ────────────────────────────────────────────────
   open-webui:
-    image: ghcr.io/open-webui/open-webui:main
+    image: ghcr.io/open-webui/open-webui:${OPEN_WEBUI_IMAGE_TAG:-v0.5.20}
     container_name: open-webui
     restart: unless-stopped
     ports:
-      - "3000:8080"
+      - "127.0.0.1:${WEBUI_PORT:-3000}:8080"
     volumes:
       - webui_data:/app/backend/data
+    mem_limit: ${WEBUI_MEM_LIMIT:-1g}
     environment:
       - OLLAMA_BASE_URL=http://ollama:11434
-      - WEBUI_AUTH=true              # Ativa login (recomendado)
+      - WEBUI_AUTH=${WEBUI_AUTH:-true}
+      - ENABLE_RAG_WEB_SEARCH=${ENABLE_RAG_WEB_SEARCH:-true}
+      - RAG_WEB_SEARCH_ENGINE=searxng
+      - SEARXNG_QUERY_URL=http://searxng:8080/search?q=<query>
     depends_on:
-      - ollama
-  # ─── Web Search ────────────────────────────────────────────────
+      ollama:
+        condition: service_healthy
+
+  # ─── Web Search (Opcional — profile: search) ──────────────────────
   searxng:
-    image: searxng/searxng:latest
+    image: searxng/searxng:${SEARXNG_IMAGE_TAG:-latest}
     container_name: searxng
+    profiles: ["search"]
     restart: unless-stopped
     ports:
-      - "8888:8080"
+      - "127.0.0.1:${SEARXNG_PORT:-8888}:8080"
     volumes:
       - searxng_data:/etc/searxng
+    mem_limit: ${SEARXNG_MEM_LIMIT:-512m}
+
 volumes:
   ollama_data:    # Armazena os modelos baixados
   webui_data:     # Armazena histórico, configs, usuários
-  searxng_data:   # Armazena configurações do SearxNG
+  searxng_data:   # Armazena configurações do SearXNG
