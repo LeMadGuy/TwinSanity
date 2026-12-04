@@ -2,78 +2,85 @@
 
 > **Easy Local LLM for Toasters and Potatoes** 🥔🔥
 
-O **TwinSanity** é um ambiente simplificado para rodar **LLMs localmente usando apenas CPU**, pensado especialmente para PCs de baixo custo / sem GPU dedicada ("torradeiras e batatas").
+O **TwinSanity** é um ambiente local, modular e simplificado para rodar **LLMs em CPU**, pensado para PCs modestos / sem GPU dedicada ("torradeiras e batatas") — com suporte opcional a GPU, busca web privada, RAG com embeddings, voz local (STT/TTS) e ferramentas via MCP.
 
-Ele combina **Ollama** (motor de inferência), **Open WebUI** (interface web de chat) e **SearXNG** (busca web privada local) via Docker Compose, tudo gerenciado por um menu interativo em Shell Script ([`twin.sh`](twin.sh)).
+Ele combina **Ollama**, **Open WebUI** e serviços opcionais via Docker Compose `profiles`, tudo gerenciado pelo script interativo [`twin.sh`](twin.sh).
 
 ---
 
-## Arquitetura e Como Funciona
+## 🧩 Arquitetura e Como Funciona
 
-O projeto é composto por dois arquivos principais:
+O projeto é composto pelos seguintes arquivos principais:
 
-- **[`docker-compose.yml`](docker-compose.yml)** — Define e orquestra os três serviços em containers e seus volumes persistentes.
-- **[`twin.sh`](twin.sh)** — Gerenciador interativo via terminal para instalar o Docker (Arch Linux), controlar os containers, baixar modelos de IA e configurar a busca na web.
+- **[`docker-compose.yml`](docker-compose.yml)** — Define os serviços principais (`ollama`, `open-webui`), os serviços opcionais por `profiles` (`search`, `voice`, `mcp`) e os volumes persistentes.
+- **[`docker-compose.gpu.yml`](docker-compose.gpu.yml)** — Override opcional para aceleração por GPU (NVIDIA Container Toolkit), ativado automaticamente quando `USE_GPU=true` no `.env`.
+- **[`.env.example`](.env.example)** — Modelo de variáveis de ambiente (copiado automaticamente para `.env` na primeira execução do `twin.sh`, com ajuste automático de `OLLAMA_NUM_THREAD` via `nproc`).
+- **[`twin.sh`](twin.sh)** — Gerenciador interativo via terminal para setup multi-distro do Docker, controle dos containers, gerenciamento de modelos por perfil de RAM, extensões opcionais e observabilidade.
 
 ```
-┌─────────────────────────────────────────────────────────────┐
-│                        Host Linux                           │
-│                                                             │
-│  Navegador ──▶ http://localhost:3000 ──▶ ┌──────────────┐ │
-│                                          │  open-webui  │   │
-│                                          └──────┬───────┘   │
-│                                    rede interna │           │
-│                              ┌──────────────────┴────────┐  │
-│                              ▼                           ▼  │
-│                    ┌──────────────────┐        ┌──────────┐ │
-│  localhost:11434 ──▶│      ollama      │        │ searxng  │◀── localhost:8888
-│                    │  (CPU-only LLM)  │        │ (Search) │ │
-│                    └────────┬─────────┘        └────┬─────┘ │
-│                             ▼                       ▼       │
-│                       ollama_data             searxng_data  │
-└─────────────────────────────────────────────────────────────┘
+┌────────────────────────────────────────────────────────────────────────┐
+│                           Host Linux (127.0.0.1)                       │
+│                                                                        │
+│  Navegador ──▶ http://localhost:3000 ──▶ ┌──────────────┐              │
+│                                          │  open-webui  │              │
+│                                          └──────┬───────┘              │
+│                        rede interna Docker      │                      │
+│          ┌───────────────────────┬──────────────┴───────────┬────────┐ │
+│          ▼                       ▼                          ▼        ▼ │
+│  ┌──────────────┐        ┌──────────────┐          ┌──────────┐ ┌────┐ │
+│  │    ollama    │        │   searxng    │          │ speaches │ │mcpo│ │
+│  │ (CPU / GPU*) │        │[prof: search]│          │[p: voice]│ │[mcp] │
+│  └──────┬───────┘        └──────┬───────┘          └────┬─────┘ └────┘ │
+│  127.0.0.1:11434         127.0.0.1:8888          127.0.0.1:8000  :8001 │
+│         ▼                       ▼                       ▼              │
+│    ollama_data            searxng_data            speaches_data        │
+└────────────────────────────────────────────────────────────────────────┘
 ```
 
-### Serviços (`docker-compose.yml`)
+### Serviços Principais (Perfil Padrão)
 
-| Serviço | Imagem | Porta (Host → Container) | Volume | Função |
-| :--- | :--- | :--- | :--- | :--- |
-| **`ollama`** | `ollama/ollama:latest` | `11434` → `11434` | `ollama_data:/root/.ollama` | Motor de inferência local para executar os modelos LLM em CPU. |
-| **`open-webui`** | `ghcr.io/open-webui/open-webui:main` | `3000` → `8080` | `webui_data:/app/backend/data` | Interface web (estilo ChatGPT) conectada ao Ollama via `http://ollama:11434`, com autenticação ativada (`WEBUI_AUTH=true`). |
-| **`searxng`** | `searxng/searxng:latest` | `8888` → `8080` | `searxng_data:/etc/searxng` | Metabuscador local privado usado para dar acesso à pesquisa na web aos modelos. |
+Subidos com a opção **1) Initialize** (`docker compose up -d`), com consumo reduzido de RAM e bind exclusivo em `127.0.0.1`:
 
-Todos os serviços utilizam `restart: unless-stopped`, garantindo que voltem a subir automaticamente caso o Docker seja reiniciado (exceto quando parados manualmente).
+| Serviço | Imagem padrão | Porta Localhost | Limite RAM padrão | Volume | Função |
+| :--- | :--- | :--- | :---: | :--- | :--- |
+| **`ollama`** | `ollama/ollama:0.6.5` | `127.0.0.1:11434` → `11434` | `6g` | `ollama_data:/root/.ollama` | Motor de inferência local (com `healthcheck` nativo). |
+| **`open-webui`** | `ghcr.io/open-webui/open-webui:v0.5.20` | `127.0.0.1:3000` → `8080` | `1g` | `webui_data:/app/backend/data` | Interface web de chat (aguarda `ollama` saudável; login ativado por padrão e SearXNG pré-configurado). |
+
+### Serviços Opcionais (`profiles`)
+
+Ficam desligados no perfil padrão para poupar memória e só sobem quando ativados:
+
+| Serviço | Profile | Imagem padrão | Porta Localhost | Limite RAM | Volume / Comando |
+| :--- | :--- | :--- | :--- | :---: | :--- |
+| **`searxng`** | `search` | `searxng/searxng:latest` | `127.0.0.1:8888` → `8080` | `512m` | `searxng_data:/etc/searxng` — busca web privada para o Open WebUI. |
+| **`speaches`** | `voice` | `ghcr.io/speaches-ai/speaches:0.7.0-cpu` | `127.0.0.1:8000` → `8000` | `2g` | `speaches_data:/home/ubuntu/.cache/huggingface` — voz local (STT/TTS em CPU). |
+| **`mcpo`** | `mcp` | `ghcr.io/open-webui/mcpo:main` | `127.0.0.1:8001` → `8000` | `512m` | Proxy MCP para Open WebUI (`uvx mcp-server-time` por padrão). |
 
 ### Otimizações para Hardware Modesto (CPU-only)
 
-No serviço `ollama` do [`docker-compose.yml`](docker-compose.yml), o ambiente já vem pré-configurado para economizar memória RAM e evitar travamentos em máquinas sem GPU:
+Configuradas via [`.env.example`](.env.example) / `.env`:
 
 | Variável | Valor padrão | O que faz |
 | :--- | :---: | :--- |
-| `OLLAMA_NUM_THREAD` | `4` | Quantidade de threads/núcleos de CPU usados na inferência. Ajuste conforme o seu processador. |
-| `OLLAMA_NUM_PARALLEL` | `2` | Limite de requisições processadas em paralelo. |
-| `OLLAMA_MAX_LOADED_MODELS` | `1` | Mantém apenas **1 modelo carregado na RAM por vez**. |
-| `OLLAMA_KEEP_ALIVE` | `5m` | Descarrega o modelo da memória automaticamente após 5 minutos de inatividade. |
-
-### Volumes Persistentes
-
-Mesmo ao parar os containers (`docker compose down`), seus dados são preservados nos volumes gerenciados pelo Docker:
-
-- **`ollama_data`**: modelos baixados pelo Ollama.
-- **`webui_data`**: contas de usuário, histórico de conversas e configurações do Open WebUI.
-- **`searxng_data`**: arquivos de configuração do SearXNG (incluindo o suporte a saída JSON).
+| `OLLAMA_NUM_THREAD` | Auto (`nproc - 1`) | Núcleos de CPU usados pelo Ollama (detectado automaticamente ao criar `.env`). |
+| `OLLAMA_NUM_PARALLEL` | `2` | Limite de requisições simultâneas. |
+| `OLLAMA_MAX_LOADED_MODELS` | `1` | Mantém apenas **1 modelo carregado na RAM** por vez. |
+| `OLLAMA_KEEP_ALIVE` | `5m` | Descarrega o modelo da RAM após 5 minutos sem uso. |
+| `OLLAMA_FLASH_ATTENTION` | `1` | Ativa Flash Attention para menor consumo de memória. |
+| `OLLAMA_KV_CACHE_TYPE` | `q8_0` | Quantiza o KV cache em 8 bits para economizar RAM no contexto. |
+| `OLLAMA_MEM_LIMIT` / `WEBUI_MEM_LIMIT` | `6g` / `1g` | Evita que containers causem travamento por falta de memória (OOM) no host. |
 
 ---
 
-## Pré-requisitos
+## 📋 Pré-requisitos
 
-- **Linux** com **Docker** e **Docker Compose** (`docker compose` ou `docker-compose`).
-- A opção automática de setup do Docker (`5) Setup`) é **exclusiva para Arch Linux e derivadas** (usa `pacman`). Em outras distros, basta instalar o Docker manualmente e usar normalmente todas as demais opções do `twin.sh`.
-- Recomendado: usuário adicionado ao grupo `docker` para rodar os comandos sem `sudo`.
+- **Linux** (**Arch Linux / `pacman`**, **Debian / Ubuntu / `apt-get`** ou **Fedora / RHEL / `dnf`**).
+- **Docker** e **Docker Compose** (ou utilize a opção **5) Setup** diretamente no `twin.sh` — o menu inicia normalmente mesmo antes de o Docker estar instalado).
+- Recomendado: usuário no grupo `docker` para executar sem `sudo`.
 
 ---
 
-## Como Usar (Passo a Passo)
+## 🚀 Como Usar (Passo a Passo)
 
 1. **Clone o repositório e entre na pasta:**
    ```bash
@@ -81,24 +88,23 @@ Mesmo ao parar os containers (`docker compose down`), seus dados são preservado
    cd TwinSanity
    ```
 
-2. **Dê permissão de execução ao script (se necessário) e execute-o:**
+2. **Execute o gerenciador:**
    ```bash
    chmod +x twin.sh
    ./twin.sh
    ```
 
-   Ao iniciar, o `twin.sh` verifica automaticamente se o Docker e o Docker Compose estão instalados e avisa caso o seu usuário não esteja no grupo `docker`.
-
 3. **Fluxo recomendado na primeira execução:**
-   - *(Somente Arch Linux, se ainda não tiver Docker)* Instale o Docker com `sudo pacman -S docker docker-compose-plugin` ou usando a opção **5) Setup** (requer logout/login após adicionar o usuário ao grupo `docker`).
-   - Escolha **1) Initialize** para baixar as imagens e subir os containers.
-   - Escolha **6) Install LLM** para baixar os modelos padrão no Ollama.
-   - *(Opcional)* Escolha **7) Install Web Search** para subir e configurar o SearXNG com resposta em JSON.
-   - Escolha **4) Run** (ou acesse `http://localhost:3000` manualmente) para abrir o Open WebUI, criar sua conta local e começar a conversar.
+   - *(Se ainda não tiver Docker)* Escolha **5) Setup** para instalar Docker e Docker Compose na sua distro (requer logout/login após adicionar seu usuário ao grupo `docker`).
+   - Escolha **1) Initialize** para gerar o arquivo `.env` automaticamente (ajustando `OLLAMA_NUM_THREAD` conforme seus núcleos de CPU) e subir `ollama` e `open-webui`.
+   - Escolha **6) Manage Models (LLM & RAG)** e selecione o perfil ideal para a sua RAM (ex.: *Ultra-leve 4–8 GB* ou *Equilibrado 8–16 GB*, além de embeddings para RAG).
+   - *(Opcional)* Escolha **7) Install Web Search** para subir o SearXNG com saída JSON configurada de forma idempotente.
+   - *(Opcional)* Escolha **8) Optional Extensions (Voice / MCP)** para ativar voz local (`speaches`) ou proxy MCP (`mcpo`).
+   - Escolha **4) Run** para abrir o Open WebUI no navegador (`http://localhost:3000` ou a porta definida em `WEBUI_PORT`).
 
 ---
 
-## Opções do Menu (`twin.sh`)
+## 🛠️ Opções do Menu (`twin.sh`)
 
 ```text
 ╔════════════════════════════════════════╗
@@ -108,65 +114,62 @@ Mesmo ao parar os containers (`docker compose down`), seus dados são preservado
 2) Stop (stop containers)
 3) Restart (restart containers)
 4) Run (open in browser)
-5) Setup (install Docker - Arch Linux only)
-6) Install LLM
+5) Setup (install Docker - Arch/Debian/Fedora)
+6) Manage Models (LLM & RAG)
 7) Install Web Search
-8) Exit
+8) Optional Extensions (Voice / MCP)
+9) Status & Recursos
+10) Logs
+11) Update
+12) Exit
 ```
 
-| Opção | Comando / Ação executada | Descrição |
-| :---: | :--- | :--- |
-| **1** | `docker compose up -d` | Inicializa todos os containers (`ollama`, `open-webui` e `searxng`) em segundo plano. |
-| **2** | `docker compose down` | Para e remove os containers (os volumes de dados permanecem intactos). |
-| **3** | `docker compose restart` | Reinicia todos os containers em execução. |
-| **4** | `firefox` / `google-chrome` / `chromium` | Abre `http://localhost:3000` automaticamente no primeiro navegador encontrado no sistema. |
-| **5** | `pacman -S docker docker-compose-plugin` + `systemctl` + `usermod` | *(Apenas Arch Linux)* Instala o Docker e o plugin Compose, ativa o serviço e adiciona seu usuário ao grupo `docker`. |
-| **6** | `docker exec ollama ollama pull ...` | Baixa o pacote padrão de modelos leves para o container `ollama`. |
-| **7** | `docker compose up -d searxng` + `sed` + `restart` | Inicia o SearXNG, habilita o formato `json` em `/etc/searxng/settings.yml` e reinicia o serviço para integração com o Open WebUI. |
-| **8** | `exit 0` | Encerra o gerenciador. |
+| Opção | Descrição |
+| :---: | :--- |
+| **1** | Gera `.env` (se não existir) e inicia os serviços principais (`ollama` e `open-webui`). |
+| **2** | Para e remove os containers de todos os profiles (`search`, `voice`, `mcp`) preservando os volumes. |
+| **3** | Reinicia os containers ativos. |
+| **4** | Abre `http://localhost:${WEBUI_PORT}` via `xdg-open` (com fallback para `firefox`, `google-chrome` ou `chromium`). |
+| **5** | Instala Docker + Compose e ativa o serviço automaticamente em distros com `pacman`, `apt-get` ou `dnf`. |
+| **6** | Abre o submenu **Model Manager** para instalar perfis por RAM, embeddings RAG, modelos customizados, listar ou remover modelos. |
+| **7** | Sobe o `searxng` (`profile: search`), garante `- json` em `/etc/searxng/settings.yml` sem duplicar entradas e reinicia o serviço. |
+| **8** | Abre o submenu **Optional Extensions** para iniciar `speaches` (`profile: voice`) e `mcpo` (`profile: mcp`). |
+| **9** | Exibe `docker compose ps` (incluindo profiles) e consumo instantâneo de CPU/RAM via `docker stats --no-stream`. |
+| **10** | Acompanha os últimos logs dos containers (`logs --tail=50 -f`). |
+| **11** | Atualiza as imagens (`pull`) e recria os containers principais (`up -d`). |
+| **12** | Encerra o gerenciador. |
 
 ---
 
-## Modelos Instalados por Padrão (Opção 6)
+## 🤖 Submenu de Modelos e RAG (Opção 6)
 
-Ao executar a opção **6) Install LLM**, o script baixa quatro modelos pensados para rodar bem em máquinas modestas:
-
-| Modelo | Perfil | Indicação |
-| :--- | :--- | :--- |
-| `qwen2.5:7b` | Uso geral (7B) | Conversação geral, resumos e raciocínio com bom equilíbrio. |
-| `qwen2.5-coder:7b` | Código (7B) | Auxílio em programação, debugging e refatoração. |
-| `qwen2.5-coder:3b` | Código leve (3B) | Alternativa mais rápida e com menor consumo de RAM para programação. |
-| `phi4-mini` | Uso geral leve (~3.8B) | Modelo compacto da Microsoft ideal para máquinas com pouca RAM. |
-
-### Baixando outros modelos
-
-Você pode baixar qualquer modelo disponível na [biblioteca do Ollama](https://ollama.com/library) diretamente pelo terminal (com o container `ollama` rodando):
-
-```bash
-docker exec ollama ollama pull <nome-do-modelo>
-```
-
-Ou adicioná-lo diretamente no bloco da opção `6)` dentro de [`twin.sh`](twin.sh).
+| Opção do Submenu | Conteúdo |
+| :---: | :--- |
+| **1) Perfil Ultra-leve (4-8 GB RAM)** | Baixa `phi4-mini` e `qwen2.5-coder:3b`. |
+| **2) Perfil Equilibrado (8-16 GB RAM)** | Baixa `qwen2.5:7b` e `qwen2.5-coder:7b`. |
+| **3) Embeddings para RAG local** | Baixa `nomic-embed-text` e `all-minilm` para indexação de documentos/PDFs no Open WebUI. |
+| **4) Instalar modelo customizado** | Executa `ollama pull <modelo>` para qualquer modelo da [biblioteca Ollama](https://ollama.com/library). |
+| **5) Listar modelos instalados** | Executa `ollama list`. |
+| **6) Remover modelo** | Executa `ollama rm <modelo>` para liberar espaço em disco. |
 
 ---
 
-## Integrando a Busca Web (SearXNG) no Open WebUI
+## 🌐 Integração das Extensões no Open WebUI
 
-A opção **7) Install Web Search** já habilita o formato `- json` no arquivo `/etc/searxng/settings.yml` do container `searxng`, que é exigido pelo Open WebUI.
+- **Busca Web (SearXNG — Opção 7):** o `open-webui` já vem pré-configurado com `ENABLE_RAG_WEB_SEARCH=true`, `RAG_WEB_SEARCH_ENGINE=searxng` e `SEARXNG_QUERY_URL=http://searxng:8080/search?q=<query>`. Basta subir o SearXNG pela opção **7** (interface direta opcional em `http://localhost:8888`).
+- **Voz Local (`speaches` — Opção 8 → 1):** após iniciar o `speaches`, configure em **Admin Panel → Settings → Audio** no Open WebUI a URL compatível com OpenAI API apontando para `http://speaches:8000/v1` (tanto para STT quanto para TTS).
+- **Ferramentas MCP (`mcpo` — Opção 8 → 2):** após iniciar o `mcpo`, adicione a URL `http://mcpo:8000` em **Admin Panel → Settings → Tools** no Open WebUI para expor ferramentas MCP (por padrão `mcp-server-time`, personalizável em [`docker-compose.yml`](docker-compose.yml)).
 
-Para ativar a busca na interface:
-1. Acesse o Open WebUI em `http://localhost:3000`.
-2. Vá em **Admin Panel → Settings → Web Search**.
-3. Ative **Enable Web Search**, selecione **SearXNG** como mecanismo de busca e configure a URL interna do Docker:
-   ```text
-   http://searxng:8080/search?q=<query>
+---
+
+## 🎮 Override Opcional de GPU
+
+Para máquinas com GPU NVIDIA dedicada e **NVIDIA Container Toolkit** instalado:
+
+1. Edite `.env` e altere `USE_GPU=false` para `USE_GPU=true` (o `twin.sh` aplicará automaticamente [`docker-compose.gpu.yml`](docker-compose.gpu.yml)).
+2. Ou execute manualmente:
+   ```bash
+   docker compose -f docker-compose.yml -f docker-compose.gpu.yml up -d
    ```
-4. Salve as alterações. O SearXNG também pode ser acessado diretamente pelo navegador em `http://localhost:8888`.
 
----
-
-## Personalização
-
-- **Ajustar núcleos de CPU / memória:** edite as variáveis `OLLAMA_NUM_THREAD`, `OLLAMA_NUM_PARALLEL`, `OLLAMA_MAX_LOADED_MODELS` e `OLLAMA_KEEP_ALIVE` em [`docker-compose.yml`](docker-compose.yml) e execute a opção **1) Initialize** novamente para recriar o container com as novas configurações.
-- **Desativar tela de login no Open WebUI:** altere `WEBUI_AUTH=true` para `WEBUI_AUTH=false` em [`docker-compose.yml`](docker-compose.yml).
-- **Nota sobre a opção 5 (Setup):** como o `twin.sh` verifica se o Docker já existe logo no início (`check_docker`), caso você ainda não tenha o Docker instalado no Arch Linux, instale-o primeiro ou ajuste a verificação antes de rodar a opção `5`.
+Para GPUs AMD ROCm, consulte as notas em [`docker-compose.gpu.yml`](docker-compose.gpu.yml).
