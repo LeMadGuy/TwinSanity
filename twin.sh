@@ -32,6 +32,48 @@ check_docker_permissions() {
   fi
 }
 
+# Read a variable from .env with fallback default
+get_env_value() {
+  local key="$1"
+  local default="${2:-}"
+  local value=""
+
+  if [[ -f ".env" ]]; then
+    value="$(grep -E "^${key}=" ".env" | tail -n 1 | cut -d '=' -f 2- || true)"
+    value="${value%$'\r'}"
+    value="${value%\"}"
+    value="${value#\"}"
+    value="${value%\'}"
+    value="${value#\'}"
+  fi
+
+  echo "${value:-${default}}"
+}
+
+# Generate .env from .env.example on first run, tuning OLLAMA_NUM_THREAD via nproc
+ensure_env_file() {
+  local cores=4
+  local threads=1
+
+  if [[ ! -f ".env" ]] && [[ -f ".env.example" ]]; then
+    cp ".env.example" ".env"
+    cores="$(nproc 2>/dev/null || echo 4)"
+    if [[ "${cores}" =~ ^[0-9]+$ ]] && (( cores > 1 )); then
+      threads=$(( cores - 1 ))
+    else
+      threads=1
+    fi
+
+    if grep -q '^OLLAMA_NUM_THREAD=' ".env"; then
+      sed -i "s/^OLLAMA_NUM_THREAD=.*/OLLAMA_NUM_THREAD=${threads}/" ".env"
+    else
+      echo "OLLAMA_NUM_THREAD=${threads}" >> ".env"
+    fi
+
+    echo -e "${GREEN}✓ Created .env from .env.example (OLLAMA_NUM_THREAD=${threads})${NC}"
+  fi
+}
+
 # Pull a single Ollama model inside the running ollama container
 pull_model() {
   local model="$1"
@@ -44,9 +86,20 @@ pull_model() {
   fi
 }
 
+# Pull a list of Ollama models sequentially
+pull_models() {
+  local model
+  for model in "$@"; do
+    pull_model "${model}" || return 1
+  done
+}
+
 # Open the WebUI URL in the available browser
 open_browser() {
-  local url="http://localhost:3000"
+  local port
+  local url
+  port="$(get_env_value "WEBUI_PORT" "3000")"
+  url="http://localhost:${port}"
   echo -e "${YELLOW}→ Opening ${url} in browser...${NC}"
 
   if command -v xdg-open &> /dev/null; then
@@ -67,21 +120,78 @@ open_browser() {
   fi
 }
 
+# Submenu for installing, listing, and removing Ollama models
+manage_models() {
+  local model_choice=""
+  local custom_model=""
+  local remove_model=""
+
+  while true; do
+    echo ""
+    echo "─── Model Manager (Ollama) ───"
+    echo "1) Perfil Ultra-leve (4-8 GB RAM): phi4-mini, qwen2.5-coder:3b"
+    echo "2) Perfil Equilibrado (8-16 GB RAM): qwen2.5:7b, qwen2.5-coder:7b"
+    echo "3) Embeddings para RAG local: nomic-embed-text, all-minilm"
+    echo "4) Instalar modelo customizado"
+    echo "5) Listar modelos instalados"
+    echo "6) Remover modelo"
+    echo "0) Voltar"
+    echo -n "Escolha uma opção (0-6): "
+    read -r model_choice || return 0
+
+    case "${model_choice}" in
+      1)
+        pull_models "phi4-mini" "qwen2.5-coder:3b" || true
+        ;;
+      2)
+        pull_models "qwen2.5:7b" "qwen2.5-coder:7b" || true
+        ;;
+      3)
+        pull_models "nomic-embed-text" "all-minilm" || true
+        ;;
+      4)
+        echo -n "Nome do modelo (ex: llama3.2:3b): "
+        read -r custom_model || return 0
+        if [[ -z "${custom_model}" ]]; then
+          echo -e "${RED}✗ Nome de modelo inválido${NC}"
+        else
+          pull_model "${custom_model}" || true
+        fi
+        ;;
+      5)
+        echo -e "${YELLOW}→ Listing installed models...${NC}"
+        docker exec ollama ollama list || echo -e "${RED}✗ Failed to list models${NC}"
+        ;;
+      6)
+        echo -n "Nome do modelo a remover: "
+        read -r remove_model || return 0
+        if [[ -z "${remove_model}" ]]; then
+          echo -e "${RED}✗ Nome de modelo inválido${NC}"
+        elif docker exec ollama ollama rm "${remove_model}"; then
+          echo -e "${GREEN}✓ Model (${remove_model}) removed${NC}"
+        else
+          echo -e "${RED}✗ Failed to remove model (${remove_model})${NC}"
+        fi
+        ;;
+      0)
+        return 0
+        ;;
+      *)
+        echo -e "${RED}✗ Invalid option (0-6)${NC}"
+        ;;
+    esac
+  done
+}
+
 # Handle each command option
 handle_command() {
   local action="${1:-}"
   local current_user
-  local model
-  local -a default_models=(
-    "qwen2.5:7b"
-    "qwen2.5-coder:7b"
-    "qwen2.5-coder:3b"
-    "phi4-mini"
-  )
 
   case "${action}" in
     1)
       check_docker || return 1
+      ensure_env_file
       echo -e "${YELLOW}→ Initializing...${NC}"
       if docker compose up -d; then
         echo -e "${GREEN}✓ Containers started successfully${NC}"
@@ -92,8 +202,9 @@ handle_command() {
       ;;
     2)
       check_docker || return 1
+      ensure_env_file
       echo -e "${YELLOW}→ Stopping...${NC}"
-      if docker compose down; then
+      if docker compose --profile search down; then
         echo -e "${GREEN}✓ Containers stopped successfully${NC}"
       else
         echo -e "${RED}✗ Failed to stop containers${NC}"
@@ -102,6 +213,7 @@ handle_command() {
       ;;
     3)
       check_docker || return 1
+      ensure_env_file
       echo -e "${YELLOW}→ Restarting...${NC}"
       if docker compose restart; then
         echo -e "${GREEN}✓ Containers restarted successfully${NC}"
@@ -137,14 +249,13 @@ handle_command() {
       ;;
     6)
       check_docker || return 1
-      for model in "${default_models[@]}"; do
-        pull_model "${model}" || return 1
-      done
+      manage_models || return 1
       ;;
     7)
       check_docker || return 1
+      ensure_env_file
       echo -e "${YELLOW}→ Installing Web Search...${NC}"
-      if docker compose up -d searxng; then
+      if docker compose --profile search up -d searxng; then
         echo -e "${GREEN}✓ Web Search started successfully${NC}"
       else
         echo -e "${RED}✗ Failed to install Web Search${NC}"
@@ -162,7 +273,7 @@ handle_command() {
         echo -e "${GREEN}✓ Web Search JSON format already configured${NC}"
       fi
 
-      if docker compose restart searxng; then
+      if docker compose --profile search restart searxng; then
         echo -e "${GREEN}✓ Web Search restarted successfully${NC}"
       else
         echo -e "${RED}✗ Failed to restart Web Search${NC}"
@@ -170,11 +281,36 @@ handle_command() {
       fi
       ;;
     8)
+      check_docker || return 1
+      ensure_env_file
+      echo -e "${YELLOW}→ Checking container status and resources...${NC}"
+      docker compose --profile search ps || return 1
+      echo ""
+      docker stats --no-stream || return 1
+      ;;
+    9)
+      check_docker || return 1
+      ensure_env_file
+      echo -e "${YELLOW}→ Showing container logs (Ctrl+C to exit)...${NC}"
+      docker compose --profile search logs --tail=50 -f || true
+      ;;
+    10)
+      check_docker || return 1
+      ensure_env_file
+      echo -e "${YELLOW}→ Updating container images...${NC}"
+      if docker compose pull && docker compose up -d; then
+        echo -e "${GREEN}✓ Containers updated successfully${NC}"
+      else
+        echo -e "${RED}✗ Failed to update containers${NC}"
+        return 1
+      fi
+      ;;
+    11)
       echo -e "${YELLOW}→ Exiting...${NC}"
       exit 0
       ;;
     *)
-      echo -e "${RED}✗ Invalid command option (1-8)${NC}"
+      echo -e "${RED}✗ Invalid command option (1-11)${NC}"
       return 1
       ;;
   esac
@@ -191,9 +327,12 @@ show_menu() {
   echo "3) Restart (restart containers)"
   echo "4) Run (open in browser)"
   echo "5) Setup (install Docker - Arch Linux only)"
-  echo "6) Install LLM"
+  echo "6) Manage Models (LLM & RAG)"
   echo "7) Install Web Search"
-  echo "8) Exit"
+  echo "8) Status & Recursos"
+  echo "9) Logs"
+  echo "10) Update"
+  echo "11) Exit"
   echo ""
 }
 
@@ -210,7 +349,7 @@ main() {
   # Menu loop
   while true; do
     show_menu
-    echo -n "Enter your choice (1-8): "
+    echo -n "Enter your choice (1-11): "
     read -r choice || break
 
     if handle_command "${choice}"; then
