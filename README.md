@@ -180,22 +180,26 @@ Para GPUs AMD ROCm, consulte as notas em [`docker-compose.gpu.yml`](docker-compo
 
 Podem ocorrer alguns erros devido ao docker não estar rodando corretamente, caso aconteça use isso: 
 
-bash
-`sudo systemctl enable --now docker`
+1. **Ativa o docker:**
 
-Adicionar seu usuário ao grupo docker:
+```bash
+sudo systemctl enable --now docker
+```
 
-bash
+3. **Adicionar seu usuário ao grupo docker:**
+```bash
+sudo usermod -aG docker "$USER"
+```
 
-`sudo usermod -aG docker "$USER"`
 
+5. **Aplicar o grupo na sessão atual (ou faça logout/login):**
+```bash
+newgrp docker
+```
 
-Aplicar o grupo na sessão atual (ou faça logout/login):
+7. **Confirmar que funcionou:**
+```bash
+docker ps
+```
 
-bash
-`newgrp docker`
-
-Confirmar que funcionou:
-
-bash
-`docker ps`
+---
