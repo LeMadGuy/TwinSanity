@@ -1,0 +1,15 @@
+# Override opcional para aceleração por GPU (NVIDIA Container Toolkit)
+# Uso: docker compose -f docker-compose.yml -f docker-compose.gpu.yml up -d
+# Ou defina USE_GPU=true no arquivo .env e use o twin.sh
+#
+# Nota para AMD ROCm: utilize a imagem ollama/ollama:${OLLAMA_IMAGE_TAG:-0.6.5}-rocm
+# e mapeie os devices /dev/kfd e /dev/dri no serviço ollama.
+services:
+  ollama:
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: all
+              capabilities: [gpu]

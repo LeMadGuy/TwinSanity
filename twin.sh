@@ -74,6 +74,50 @@ ensure_env_file() {
   fi
 }
 
+# Run docker compose with optional GPU override when USE_GPU=true
+compose_cmd() {
+  local use_gpu
+  use_gpu="$(get_env_value "USE_GPU" "false")"
+
+  if [[ "${use_gpu}" == "true" ]] && [[ -f "docker-compose.gpu.yml" ]]; then
+    docker compose -f docker-compose.yml -f docker-compose.gpu.yml "$@"
+  else
+    docker compose -f docker-compose.yml "$@"
+  fi
+}
+
+# Install Docker and Docker Compose across supported Linux distros
+setup_docker() {
+  local current_user
+  current_user="${USER:-$(id -un)}"
+
+  echo -e "${YELLOW}→ Setting up Docker environment...${NC}"
+
+  if command -v pacman &> /dev/null; then
+    echo "Installing Docker and Docker Compose via pacman (Arch Linux)..."
+    sudo pacman -S --noconfirm docker docker-compose-plugin || return 1
+  elif command -v apt-get &> /dev/null; then
+    echo "Installing Docker and Docker Compose via apt-get (Debian/Ubuntu)..."
+    sudo apt-get update || return 1
+    sudo apt-get install -y docker.io docker-compose-v2 || sudo apt-get install -y docker.io docker-compose-plugin || return 1
+  elif command -v dnf &> /dev/null; then
+    echo "Installing Docker and Docker Compose via dnf (Fedora/RHEL)..."
+    sudo dnf install -y docker docker-compose-plugin || sudo dnf install -y moby-engine docker-compose || return 1
+  else
+    echo -e "${RED}✗ Unsupported package manager. Supported: pacman (Arch), apt-get (Debian/Ubuntu), dnf (Fedora/RHEL)${NC}"
+    echo "Please install Docker and Docker Compose manually for your system"
+    return 1
+  fi
+
+  echo "Enabling Docker service..."
+  sudo systemctl enable --now docker || return 1
+
+  echo "Adding user to docker group..."
+  sudo usermod -aG docker "${current_user}" || return 1
+
+  echo -e "${GREEN}✓ Setup completed. Please log out and log back in for group changes to take effect.${NC}"
+}
+
 # Pull a single Ollama model inside the running ollama container
 pull_model() {
   local model="$1"
@@ -186,14 +230,13 @@ manage_models() {
 # Handle each command option
 handle_command() {
   local action="${1:-}"
-  local current_user
 
   case "${action}" in
     1)
       check_docker || return 1
       ensure_env_file
       echo -e "${YELLOW}→ Initializing...${NC}"
-      if docker compose up -d; then
+      if compose_cmd up -d; then
         echo -e "${GREEN}✓ Containers started successfully${NC}"
       else
         echo -e "${RED}✗ Failed to start containers${NC}"
@@ -204,7 +247,7 @@ handle_command() {
       check_docker || return 1
       ensure_env_file
       echo -e "${YELLOW}→ Stopping...${NC}"
-      if docker compose --profile search down; then
+      if compose_cmd --profile search down; then
         echo -e "${GREEN}✓ Containers stopped successfully${NC}"
       else
         echo -e "${RED}✗ Failed to stop containers${NC}"
@@ -215,7 +258,7 @@ handle_command() {
       check_docker || return 1
       ensure_env_file
       echo -e "${YELLOW}→ Restarting...${NC}"
-      if docker compose restart; then
+      if compose_cmd restart; then
         echo -e "${GREEN}✓ Containers restarted successfully${NC}"
       else
         echo -e "${RED}✗ Failed to restart containers${NC}"
@@ -226,26 +269,7 @@ handle_command() {
       open_browser || return 1
       ;;
     5)
-      echo -e "${YELLOW}→ Setting up Docker environment...${NC}"
-
-      if ! command -v pacman &> /dev/null; then
-        echo -e "${RED}✗ This setup script only supports Arch Linux (pacman)${NC}"
-        echo "Please install Docker and Docker Compose manually for your system"
-        return 1
-      fi
-
-      current_user="${USER:-$(id -un)}"
-
-      echo "Installing Docker and Docker Compose..."
-      sudo pacman -S --noconfirm docker docker-compose-plugin || return 1
-
-      echo "Enabling Docker service..."
-      sudo systemctl enable --now docker || return 1
-
-      echo "Adding user to docker group..."
-      sudo usermod -aG docker "${current_user}" || return 1
-
-      echo -e "${GREEN}✓ Setup completed. Please log out and log back in for group changes to take effect.${NC}"
+      setup_docker || return 1
       ;;
     6)
       check_docker || return 1
@@ -255,7 +279,7 @@ handle_command() {
       check_docker || return 1
       ensure_env_file
       echo -e "${YELLOW}→ Installing Web Search...${NC}"
-      if docker compose --profile search up -d searxng; then
+      if compose_cmd --profile search up -d searxng; then
         echo -e "${GREEN}✓ Web Search started successfully${NC}"
       else
         echo -e "${RED}✗ Failed to install Web Search${NC}"
@@ -273,7 +297,7 @@ handle_command() {
         echo -e "${GREEN}✓ Web Search JSON format already configured${NC}"
       fi
 
-      if docker compose --profile search restart searxng; then
+      if compose_cmd --profile search restart searxng; then
         echo -e "${GREEN}✓ Web Search restarted successfully${NC}"
       else
         echo -e "${RED}✗ Failed to restart Web Search${NC}"
@@ -284,7 +308,7 @@ handle_command() {
       check_docker || return 1
       ensure_env_file
       echo -e "${YELLOW}→ Checking container status and resources...${NC}"
-      docker compose --profile search ps || return 1
+      compose_cmd --profile search ps || return 1
       echo ""
       docker stats --no-stream || return 1
       ;;
@@ -292,13 +316,13 @@ handle_command() {
       check_docker || return 1
       ensure_env_file
       echo -e "${YELLOW}→ Showing container logs (Ctrl+C to exit)...${NC}"
-      docker compose --profile search logs --tail=50 -f || true
+      compose_cmd --profile search logs --tail=50 -f || true
       ;;
     10)
       check_docker || return 1
       ensure_env_file
       echo -e "${YELLOW}→ Updating container images...${NC}"
-      if docker compose pull && docker compose up -d; then
+      if compose_cmd pull && compose_cmd up -d; then
         echo -e "${GREEN}✓ Containers updated successfully${NC}"
       else
         echo -e "${RED}✗ Failed to update containers${NC}"
@@ -326,7 +350,7 @@ show_menu() {
   echo "2) Stop (stop containers)"
   echo "3) Restart (restart containers)"
   echo "4) Run (open in browser)"
-  echo "5) Setup (install Docker - Arch Linux only)"
+  echo "5) Setup (install Docker - Arch/Debian/Fedora)"
   echo "6) Manage Models (LLM & RAG)"
   echo "7) Install Web Search"
   echo "8) Status & Recursos"
