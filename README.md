@@ -173,3 +173,29 @@ Para máquinas com GPU NVIDIA dedicada e **NVIDIA Container Toolkit** instalado:
    ```
 
 Para GPUs AMD ROCm, consulte as notas em [`docker-compose.gpu.yml`](docker-compose.gpu.yml).
+
+---
+
+## Correção de erros
+
+Podem ocorrer alguns erros devido ao docker não estar rodando corretamente, caso aconteça use isso: 
+
+bash
+`sudo systemctl enable --now docker`
+
+Adicionar seu usuário ao grupo docker:
+
+bash
+
+`sudo usermod -aG docker "$USER"`
+
+
+Aplicar o grupo na sessão atual (ou faça logout/login):
+
+bash
+`newgrp docker`
+
+Confirmar que funcionou:
+
+bash
+`docker ps`
