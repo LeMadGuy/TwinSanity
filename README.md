@@ -8,7 +8,7 @@ Ele combina **Ollama**, **Open WebUI** e serviços opcionais via Docker Compose 
 
 ---
 
-## 🧩 Arquitetura e Como Funciona
+## Arquitetura e Como Funciona
 
 O projeto é composto pelos seguintes arquivos principais:
 
@@ -80,7 +80,7 @@ Configuradas via [`.env.example`](.env.example) / `.env`:
 
 ---
 
-## 🚀 Como Usar (Passo a Passo)
+## Como Usar (Passo a Passo)
 
 1. **Clone o repositório e entre na pasta:**
    ```bash
@@ -104,7 +104,7 @@ Configuradas via [`.env.example`](.env.example) / `.env`:
 
 ---
 
-## 🛠️ Opções do Menu (`twin.sh`)
+## Opções do Menu (`twin.sh`)
 
 ```text
 ╔════════════════════════════════════════╗
@@ -141,7 +141,7 @@ Configuradas via [`.env.example`](.env.example) / `.env`:
 
 ---
 
-## 🤖 Submenu de Modelos e RAG (Opção 6)
+## Submenu de Modelos e RAG (Opção 6)
 
 | Opção do Submenu | Conteúdo |
 | :---: | :--- |
@@ -154,7 +154,7 @@ Configuradas via [`.env.example`](.env.example) / `.env`:
 
 ---
 
-## 🌐 Integração das Extensões no Open WebUI
+## Integração das Extensões no Open WebUI
 
 - **Busca Web (SearXNG — Opção 7):** o `open-webui` já vem pré-configurado com `ENABLE_RAG_WEB_SEARCH=true`, `RAG_WEB_SEARCH_ENGINE=searxng` e `SEARXNG_QUERY_URL=http://searxng:8080/search?q=<query>`. Basta subir o SearXNG pela opção **7** (interface direta opcional em `http://localhost:8888`).
 - **Voz Local (`speaches` — Opção 8 → 1):** após iniciar o `speaches`, configure em **Admin Panel → Settings → Audio** no Open WebUI a URL compatível com OpenAI API apontando para `http://speaches:8000/v1` (tanto para STT quanto para TTS).
@@ -162,7 +162,7 @@ Configuradas via [`.env.example`](.env.example) / `.env`:
 
 ---
 
-## 🎮 Override Opcional de GPU
+## Override Opcional de GPU
 
 Para máquinas com GPU NVIDIA dedicada e **NVIDIA Container Toolkit** instalado:
 
