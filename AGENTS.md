@@ -1,16 +1,16 @@
 # AGENTS.md — Contexto e Regras do Projeto
 
 ## 1. Visão Geral e Stack
-- **Projeto:** [Resumo em 1-2 frases do que o projeto faz]
+- **Projeto:** TwinSanity — ambiente local e simplificado para rodar LLMs em CPU (Ollama, Open WebUI e SearXNG via Docker Compose), gerenciado pelo script interativo `twin.sh` e focado em PCs modestos.
 - **Stack:** Bash (POSIX/GNU) + Docker / Docker Compose
 - **Ambiente alvo:** Linux (Arch/Debian/etc.)
 
 ## 2. Comandos de Validação (Obrigatórios)
 Antes de considerar qualquer tarefa pronta, o Executor deve rodar:
-- **Sintaxe Bash:** `bash -n scripts/*.sh`
-- **Lint Bash:** `shellcheck scripts/*.sh` (se instalado)
-- **Validação Compose:** `docker compose config --quiet`
-- **Build de teste:** `docker compose build` (ou `docker build --no-cache .`)
+- **Sintaxe Bash:** `bash -n twin.sh` (e `scripts/*.sh`, se existir)
+- **Lint Bash:** `shellcheck twin.sh` (se instalado)
+- **Validação Compose:** `docker compose --env-file .env.example config --quiet` (ou `docker compose config --quiet`)
+- **Build de teste:** `docker compose build` (quando houver serviços com `build:` ou `Dockerfile`)
 
 ## 3. Workflow de Git
 - **Branch por feature:** Nunca edite na `main`. Crie branches curtas a partir da `main`:
