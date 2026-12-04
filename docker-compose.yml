@@ -57,7 +57,31 @@ services:
       - searxng_data:/etc/searxng
     mem_limit: ${SEARXNG_MEM_LIMIT:-512m}
 
+  # ─── Voz Local — STT/TTS (Opcional — profile: voice) ───────────────
+  speaches:
+    image: ghcr.io/speaches-ai/speaches:${SPEACHES_IMAGE_TAG:-0.7.0-cpu}
+    container_name: speaches
+    profiles: ["voice"]
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:${SPEACHES_PORT:-8000}:8000"
+    volumes:
+      - speaches_data:/home/ubuntu/.cache/huggingface
+    mem_limit: ${SPEACHES_MEM_LIMIT:-2g}
+
+  # ─── MCP Proxy (Opcional — profile: mcp) ──────────────────────────
+  mcpo:
+    image: ghcr.io/open-webui/mcpo:${MCPO_IMAGE_TAG:-main}
+    container_name: mcpo
+    profiles: ["mcp"]
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:${MCPO_PORT:-8001}:8000"
+    mem_limit: ${MCPO_MEM_LIMIT:-512m}
+    command: ["--port", "8000", "--", "uvx", "mcp-server-time"]
+
 volumes:
   ollama_data:    # Armazena os modelos baixados
   webui_data:     # Armazena histórico, configs, usuários
   searxng_data:   # Armazena configurações do SearXNG
+  speaches_data:  # Armazena cache de modelos STT/TTS

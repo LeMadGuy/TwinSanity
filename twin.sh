@@ -227,9 +227,56 @@ manage_models() {
   done
 }
 
+# Start an optional service under its Compose profile
+start_profile_service() {
+  local profile="$1"
+  local service="$2"
+  local label="$3"
+
+  ensure_env_file
+  echo -e "${YELLOW}→ Starting ${label} (${service}, profile: ${profile})...${NC}"
+  if compose_cmd --profile "${profile}" up -d "${service}"; then
+    echo -e "${GREEN}✓ ${label} started successfully${NC}"
+  else
+    echo -e "${RED}✗ Failed to start ${label}${NC}"
+    return 1
+  fi
+}
+
+# Submenu for optional extensions (Voice STT/TTS & MCP proxy)
+manage_extensions() {
+  local ext_choice=""
+
+  while true; do
+    echo ""
+    echo "─── Optional Extensions ───"
+    echo "1) Start Voice (STT/TTS - speaches, profile: voice)"
+    echo "2) Start MCP Proxy (mcpo, profile: mcp)"
+    echo "0) Back"
+    echo -n "Enter your choice (0-2): "
+    read -r ext_choice || return 0
+
+    case "${ext_choice}" in
+      1)
+        start_profile_service "voice" "speaches" "Voice (STT/TTS)" || true
+        ;;
+      2)
+        start_profile_service "mcp" "mcpo" "MCP Proxy" || true
+        ;;
+      0)
+        return 0
+        ;;
+      *)
+        echo -e "${RED}✗ Invalid option (0-2)${NC}"
+        ;;
+    esac
+  done
+}
+
 # Handle each command option
 handle_command() {
   local action="${1:-}"
+  local -a all_profiles=(--profile search --profile voice --profile mcp)
 
   case "${action}" in
     1)
@@ -247,7 +294,7 @@ handle_command() {
       check_docker || return 1
       ensure_env_file
       echo -e "${YELLOW}→ Stopping...${NC}"
-      if compose_cmd --profile search down; then
+      if compose_cmd "${all_profiles[@]}" down; then
         echo -e "${GREEN}✓ Containers stopped successfully${NC}"
       else
         echo -e "${RED}✗ Failed to stop containers${NC}"
@@ -306,19 +353,23 @@ handle_command() {
       ;;
     8)
       check_docker || return 1
-      ensure_env_file
-      echo -e "${YELLOW}→ Checking container status and resources...${NC}"
-      compose_cmd --profile search ps || return 1
-      echo ""
-      docker stats --no-stream || return 1
+      manage_extensions || return 1
       ;;
     9)
       check_docker || return 1
       ensure_env_file
-      echo -e "${YELLOW}→ Showing container logs (Ctrl+C to exit)...${NC}"
-      compose_cmd --profile search logs --tail=50 -f || true
+      echo -e "${YELLOW}→ Checking container status and resources...${NC}"
+      compose_cmd "${all_profiles[@]}" ps || return 1
+      echo ""
+      docker stats --no-stream || return 1
       ;;
     10)
+      check_docker || return 1
+      ensure_env_file
+      echo -e "${YELLOW}→ Showing container logs (Ctrl+C to exit)...${NC}"
+      compose_cmd "${all_profiles[@]}" logs --tail=50 -f || true
+      ;;
+    11)
       check_docker || return 1
       ensure_env_file
       echo -e "${YELLOW}→ Updating container images...${NC}"
@@ -329,12 +380,12 @@ handle_command() {
         return 1
       fi
       ;;
-    11)
+    12)
       echo -e "${YELLOW}→ Exiting...${NC}"
       exit 0
       ;;
     *)
-      echo -e "${RED}✗ Invalid command option (1-11)${NC}"
+      echo -e "${RED}✗ Invalid command option (1-12)${NC}"
       return 1
       ;;
   esac
@@ -353,10 +404,11 @@ show_menu() {
   echo "5) Setup (install Docker - Arch/Debian/Fedora)"
   echo "6) Manage Models (LLM & RAG)"
   echo "7) Install Web Search"
-  echo "8) Status & Recursos"
-  echo "9) Logs"
-  echo "10) Update"
-  echo "11) Exit"
+  echo "8) Optional Extensions (Voice / MCP)"
+  echo "9) Status & Recursos"
+  echo "10) Logs"
+  echo "11) Update"
+  echo "12) Exit"
   echo ""
 }
 
@@ -373,7 +425,7 @@ main() {
   # Menu loop
   while true; do
     show_menu
-    echo -n "Enter your choice (1-11): "
+    echo -n "Enter your choice (1-12): "
     read -r choice || break
 
     if handle_command "${choice}"; then
